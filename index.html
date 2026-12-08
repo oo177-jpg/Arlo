@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stop-Loss Quote Comparison — Tidewater Precision Fabrication</title>
+<style>
+  :root {
+    --ink: #1d2433;
+    --muted: #5b6475;
+    --line: #dfe3ea;
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --accent: #1f4e79;
+    --good-bg: #e6f4ea; --good-ink: #1e6b34;
+    --bad-bg:  #fdecea; --bad-ink:  #a1261b;
+    --warn-bg: #fff4e0; --warn-ink: #8a5300;
+    --same-bg: #eef0f3; --same-ink: #4a5263;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    line-height: 1.5;
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
+  .notice {
+    background: var(--warn-bg); color: var(--warn-ink);
+    border: 1px solid #f1d7a6; border-radius: 6px;
+    padding: 8px 12px; font-size: 14px; margin-bottom: 20px;
+  }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 8px; padding: 20px; margin-bottom: 24px;
+  }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 24px; margin: 0; }
+  .facts div { margin: 0; }
+  .facts dt { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .facts dd { margin: 0; font-weight: 600; }
+
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 15px; table-layout: fixed; }
+  col.c-item { width: 24%; } col.c-val { width: 19%; } col.c-diff { width: 38%; }
+  th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  thead th { font-size: 13px; color: var(--muted); font-weight: 600; border-bottom: 2px solid var(--line); }
+  thead th small { display: block; font-weight: 400; }
+  td.num { font-variant-numeric: tabular-nums; }
+  tbody th { font-weight: 600; }
+  tbody th small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+  tr.group td { background: #f9fafb; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 8px 10px; }
+  .tag {
+    display: inline-block; padding: 2px 10px; border-radius: 999px;
+    font-size: 13px; font-weight: 600; white-space: nowrap;
+  }
+  .tag.good { background: var(--good-bg); color: var(--good-ink); }
+  .tag.bad  { background: var(--bad-bg);  color: var(--bad-ink); }
+  .tag.same { background: var(--same-bg); color: var(--same-ink); }
+  .why { display: block; color: var(--muted); font-size: 13px; margin-top: 4px; }
+
+  .totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+  .total { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .total .label { font-size: 13px; color: var(--muted); }
+  .total .value { font-size: 24px; font-weight: 700; color: var(--good-ink); font-variant-numeric: tabular-nums; }
+  .total .detail { font-size: 13px; color: var(--muted); }
+
+  #summary {
+    width: 100%; min-height: 560px; resize: vertical;
+    font-family: inherit; font-size: 15px; line-height: 1.55; color: var(--ink);
+    border: 1px solid var(--line); border-radius: 6px; padding: 14px;
+    background: #fcfcfd;
+  }
+  .actions { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+  button {
+    background: var(--accent); color: #fff; border: 0; border-radius: 6px;
+    padding: 9px 16px; font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: #173d60; }
+  #copyStatus { color: var(--good-ink); font-size: 14px; }
+  footer { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="notice">Fictional sample data for demonstration. The company, carriers and broker are all made up.</div>
+
+  <h1>Stop-Loss Quote Comparison</h1>
+  <p class="sub" id="subtitle"></p>
+
+  <section class="card">
+    <h2>Group at a glance</h2>
+    <dl class="facts" id="facts"></dl>
+  </section>
+
+  <section class="card">
+    <h2>Side-by-side comparison</h2>
+    <div class="table-wrap">
+      <table>
+        <colgroup><col class="c-item"><col class="c-val"><col class="c-val"><col class="c-diff"></colgroup>
+        <thead>
+          <tr>
+            <th>Item</th>
+            <th id="propHead"></th>
+            <th id="incHead"></th>
+            <th>What the difference means</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Bottom line</h2>
+    <div class="totals" id="totals"></div>
+  </section>
+
+  <section class="card">
+    <h2>Summary for the employer</h2>
+    <p class="sub" style="margin-bottom:12px">Ready to paste into an email. You can edit the text before copying.</p>
+    <textarea id="summary" aria-label="Summary for the employer"></textarea>
+    <div class="actions">
+      <button type="button" id="copyBtn">Copy summary</button>
+      <span id="copyStatus" role="status"></span>
+    </div>
+  </section>
+
+  <footer>
+    Premiums are billed on enrolled employees, so "per employee" figures divide by the number enrolled.
+    Aggregate attachment point = monthly attachment factors × enrolled employees by tier × 12.
+  </footer>
+</main>
+
+<script>
+// ---------- Sample data (fictional; matches Tidewater_Sample_Stop-Loss_Quotes.xlsx) ----------
+const group = {
+  employer: "Tidewater Precision Fabrication, Inc.",
+  location: "Dayton, OH",
+  totalEmployees: 200,
+  plan: "PPO 2,000 / 80% coinsurance",
+  effectiveDate: "January 1, 2027",
+  broker: "Lanternfield Benefits Group",
+  // enrolled employees by coverage tier
+  tiers: { "Employee Only": 78, "Employee + Spouse": 30, "Employee + Child(ren)": 24, "Family": 40 }
+};
+
+const quotes = {
+  proposed: {
+    label: "Proposed",
+    carrier: "Bluewater Harbor Stop-Loss",
+    contractType: { incurred: 12, paid: 18 },
+    specificDeductible: 100000,
+    aggregatingSpecific: 25000,
+    lasers: 0,
+    corridor: 1.25,
+    aggRatePEPM: 5.95,
+    tpaFeePEPM: 36,
+    rateCap: "12-month guarantee; renewal increase capped at 50%, no new lasers at renewal",
+    // monthly specific rate and aggregate attachment factor per tier
+    specificRates: { "Employee Only": 71.90, "Employee + Spouse": 158.30, "Employee + Child(ren)": 136.80, "Family": 222.40 },
+    attachFactors: { "Employee Only": 640,   "Employee + Spouse": 1330,   "Employee + Child(ren)": 1130,   "Family": 1870 }
+  },
+  incumbent: {
+    label: "Current (incumbent)",
+    carrier: "Keystone Ridge Re",
+    contractType: { incurred: 12, paid: 15 },
+    specificDeductible: 75000,
+    aggregatingSpecific: 0,
+    lasers: 1,
+    laserNote: "1 member lasered at $225,000",
+    corridor: 1.25,
+    aggRatePEPM: 6.85,
+    tpaFeePEPM: 38,
+    rateCap: "12-month guarantee; no cap on renewal increase",
+    specificRates: { "Employee Only": 98.40, "Employee + Spouse": 214.60, "Employee + Child(ren)": 186.20, "Family": 301.75 },
+    attachFactors: { "Employee Only": 655,   "Employee + Spouse": 1365,   "Employee + Child(ren)": 1160,   "Family": 1915 }
+  }
+};
+
+// ---------- Calculations ----------
+const enrolled = Object.values(group.tiers).reduce((a, b) => a + b, 0);
+
+function calc(q) {
+  let specific = 0, attach = 0;
+  for (const [tier, count] of Object.entries(group.tiers)) {
+    specific += count * q.specificRates[tier];
+    attach   += count * q.attachFactors[tier];
+  }
+  const aggregate = enrolled * q.aggRatePEPM;
+  const premiumMonthly = specific + aggregate;           // stop-loss premium (specific + aggregate)
+  const tpaMonthly = enrolled * q.tpaFeePEPM;
+  const fixedAnnual = (premiumMonthly + tpaMonthly) * 12;
+  const attachAnnual = attach * 12;
+  return {
+    premiumPEPM: premiumMonthly / enrolled,
+    premiumMonthly,
+    premiumAnnual: premiumMonthly * 12,
+    fixedAnnual,
+    attachAnnual,
+    maxAnnual: fixedAnnual + attachAnnual
+  };
+}
+
+const P = Object.assign({}, quotes.proposed,  calc(quotes.proposed));
+const I = Object.assign({}, quotes.incumbent, calc(quotes.incumbent));
+
+// ---------- Formatting ----------
+const usd0 = n => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+const usd2 = n => n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pct  = n => (n * 100).toFixed(1) + "%";
+const contract = c => `${c.incurred}/${c.paid}`;
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+
+// ---------- Plain-language labels ----------
+// Each rule compares proposed vs. incumbent and returns { tone, text, why }.
+// "lowerIsBetter" covers costs and thresholds where a smaller number helps the employer.
+function compareCost(p, i, fmt, things) {
+  if (Math.abs(p - i) < 0.005) return { tone: "same", text: "Same", why: `No change in ${things}.` };
+  const diff = Math.abs(p - i);
+  return p < i
+    ? { tone: "good", text: "Lower cost",  why: `${fmt(diff)} less than today.` }
+    : { tone: "bad",  text: "Higher cost", why: `${fmt(diff)} more than today.` };
+}
+
+const rows = [
+  { group: "Requested comparison" },
+  {
+    name: "Specific deductible",
+    hint: "Per person, per year",
+    p: usd0(P.specificDeductible), i: usd0(I.specificDeductible),
+    label: P.specificDeductible > I.specificDeductible
+      ? { tone: "bad", text: "More risk for the employer",
+          why: `The plan pays ${usd0(P.specificDeductible - I.specificDeductible)} more on each large claim before stop-loss pays.` }
+      : P.specificDeductible < I.specificDeductible
+      ? { tone: "good", text: "Better for the employer",
+          why: `Stop-loss starts paying ${usd0(I.specificDeductible - P.specificDeductible)} sooner on each large claim.` }
+      : { tone: "same", text: "Same", why: "No change." }
+  },
+  {
+    name: "Aggregate attachment point",
+    hint: `Annual, ${Math.round(P.corridor * 100)}% corridor`,
+    p: usd0(P.attachAnnual), i: usd0(I.attachAnnual),
+    label: P.attachAnnual < I.attachAnnual
+      ? { tone: "good", text: "Better for the employer",
+          why: `Total-claims protection starts ${usd0(I.attachAnnual - P.attachAnnual)} earlier in the year.` }
+      : P.attachAnnual > I.attachAnnual
+      ? { tone: "bad", text: "More risk for the employer",
+          why: `The plan must pay ${usd0(P.attachAnnual - I.attachAnnual)} more in total claims before protection starts.` }
+      : { tone: "same", text: "Same", why: "No change." }
+  },
+  {
+    name: "Monthly premium per employee",
+    hint: `Specific + aggregate, ${enrolled} enrolled`,
+    p: usd2(P.premiumPEPM), i: usd2(I.premiumPEPM),
+    label: (() => {
+      const l = compareCost(P.premiumPEPM, I.premiumPEPM, usd2, "premium");
+      const diff = Math.abs(P.premiumPEPM - I.premiumPEPM);
+      if (l.tone !== "same") l.why = `${usd2(diff)} ${P.premiumPEPM < I.premiumPEPM ? "less" : "more"} per employee per month ` +
+        `(${pct(diff / I.premiumPEPM)}).`;
+      return l;
+    })()
+  },
+  {
+    name: "Contract type",
+    hint: "Months incurred / months paid",
+    p: contract(P.contractType), i: contract(I.contractType),
+    label: (() => {
+      const dp = P.contractType.paid - P.contractType.incurred;
+      const di = I.contractType.paid - I.contractType.incurred;
+      if (dp > di) return { tone: "good", text: "Better for the employer",
+        why: `Claims have ${dp} months after the year ends to be paid and still count, instead of ${di}.` };
+      if (dp < di) return { tone: "bad", text: "Less protection for the employer",
+        why: `Late-paid claims have only ${dp} months to count, instead of ${di}.` };
+      return { tone: "same", text: "Same", why: "Same contract terms." };
+    })()
+  },
+
+  { group: "Other terms worth knowing" },
+  {
+    name: "Aggregating specific deductible",
+    hint: "Extra amount the plan pays across large claims first",
+    p: usd0(P.aggregatingSpecific), i: usd0(I.aggregatingSpecific),
+    label: P.aggregatingSpecific > I.aggregatingSpecific
+      ? { tone: "bad", text: "More risk for the employer",
+          why: `Up to ${usd0(P.aggregatingSpecific - I.aggregatingSpecific)} more of large claims stays with the plan.` }
+      : P.aggregatingSpecific < I.aggregatingSpecific
+      ? { tone: "good", text: "Better for the employer", why: "Less of large claims stays with the plan." }
+      : { tone: "same", text: "Same", why: "No change." }
+  },
+  {
+    name: "Lasers",
+    hint: "Individuals with a higher deductible",
+    p: P.lasers ? `${P.lasers}` : "None", i: I.lasers ? I.laserNote : "None",
+    label: P.lasers < I.lasers
+      ? { tone: "good", text: "Better for the employer", why: "No one is singled out for a higher deductible (subject to final disclosure)." }
+      : P.lasers > I.lasers
+      ? { tone: "bad", text: "More risk for the employer", why: "More individuals carry a higher deductible." }
+      : { tone: "same", text: "Same", why: "No change." }
+  },
+  {
+    name: "Renewal protection",
+    hint: "Rate guarantee and cap",
+    p: P.rateCap, i: I.rateCap,
+    label: { tone: "good", text: "Better for the employer", why: "Next year's increase is capped and no new lasers can be added." }
+  },
+  {
+    name: "Annual fixed costs",
+    hint: "Stop-loss premium + TPA fees",
+    p: usd0(P.fixedAnnual), i: usd0(I.fixedAnnual),
+    label: compareCost(P.fixedAnnual, I.fixedAnnual, usd0, "fixed costs")
+  },
+  {
+    name: "Maximum annual employer cost",
+    hint: "Fixed costs + aggregate attachment",
+    p: usd0(P.maxAnnual), i: usd0(I.maxAnnual),
+    label: (() => {
+      const l = compareCost(P.maxAnnual, I.maxAnnual, usd0, "worst-case cost");
+      if (l.tone === "good") l.text = "Better for the employer";
+      l.why = l.why.replace("than today", "in a worst-case year than today");
+      return l;
+    })()
+  }
+];
+
+// ---------- Render ----------
+document.getElementById("subtitle").textContent =
+  `${group.employer} · ${group.totalEmployees} employees · Effective ${group.effectiveDate}`;
+
+document.getElementById("facts").innerHTML = [
+  ["Employer", group.employer],
+  ["Location", group.location],
+  ["Total employees", group.totalEmployees],
+  ["Enrolled in plan", `${enrolled} (${pct(enrolled / group.totalEmployees)})`],
+  ["Plan", group.plan],
+  ["Effective date", group.effectiveDate]
+].map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("");
+
+document.getElementById("propHead").innerHTML = `Proposed<small>${esc(P.carrier)}</small>`;
+document.getElementById("incHead").innerHTML  = `Current (incumbent)<small>${esc(I.carrier)}</small>`;
+
+document.getElementById("rows").innerHTML = rows.map(r => {
+  if (r.group) return `<tr class="group"><td colspan="4">${esc(r.group)}</td></tr>`;
+  return `<tr>
+    <th scope="row">${esc(r.name)}<small>${esc(r.hint)}</small></th>
+    <td class="num">${esc(r.p)}</td>
+    <td class="num">${esc(r.i)}</td>
+    <td><span class="tag ${r.label.tone}">${esc(r.label.text)}</span><span class="why">${esc(r.label.why)}</span></td>
+  </tr>`;
+}).join("");
+
+const premiumSavings = I.premiumAnnual - P.premiumAnnual;
+const fixedSavings   = I.fixedAnnual - P.fixedAnnual;
+const maxSavings     = I.maxAnnual - P.maxAnnual;
+
+document.getElementById("totals").innerHTML = [
+  ["Annual premium savings", premiumSavings, `${usd0(P.premiumAnnual)} vs. ${usd0(I.premiumAnnual)}`],
+  ["Annual fixed-cost savings", fixedSavings, `${pct(fixedSavings / I.fixedAnnual)} lower, including TPA fees`],
+  ["Lower worst-case cost", maxSavings, `${usd0(P.maxAnnual)} vs. ${usd0(I.maxAnnual)}`]
+].map(([label, value, detail]) => `
+  <div class="total">
+    <div class="label">${esc(label)}</div>
+    <div class="value">${esc(usd0(value))}</div>
+    <div class="detail">${esc(detail)}</div>
+  </div>`).join("");
+
+// ---------- Broker summary ----------
+const summary =
+`Subject: Stop-loss options for your ${group.effectiveDate} renewal
+
+Hi [Name],
+
+We compared your current stop-loss renewal from ${I.carrier} with a new proposal from ${P.carrier} for your ${group.totalEmployees}-employee group (${enrolled} enrolled). Here is the short version.
+
+What gets better:
+- Lower cost: the monthly premium drops from ${usd2(I.premiumPEPM)} to ${usd2(P.premiumPEPM)} per enrolled employee. That saves about ${usd0(premiumSavings)} a year in premium, or ${usd0(fixedSavings)} (${pct(fixedSavings / I.fixedAnnual)}) once TPA fees are included.
+- Earlier aggregate protection: the aggregate attachment point falls from ${usd0(I.attachAnnual)} to ${usd0(P.attachAnnual)}.
+- Better contract: ${contract(P.contractType)} instead of ${contract(I.contractType)}, so claims paid up to ${P.contractType.paid - P.contractType.incurred} months after the plan year still count.
+- No lasers quoted (today one member has a $225,000 deductible), plus a 50% cap on next year's increase with no new lasers at renewal.
+
+The trade-off:
+- The specific deductible rises from ${usd0(I.specificDeductible)} to ${usd0(P.specificDeductible)}, with a ${usd0(P.aggregatingSpecific)} aggregating specific deductible. The plan would pay more on each large claim before stop-loss steps in.
+
+Overall, your worst-case annual cost goes down by about ${usd0(maxSavings)} (${usd0(I.maxAnnual)} to ${usd0(P.maxAnnual)}). We think the proposal is worth serious consideration. Before deciding, we would like to review last year's large claims with you to check how often claims landed between ${usd0(I.specificDeductible)} and ${usd0(P.specificDeductible)}.
+
+The proposal is valid through December 22 and depends on a signed disclosure statement. Can we find 20 minutes this week to go over it?
+
+Best regards,
+[Your name]
+${group.broker}`;
+
+const box = document.getElementById("summary");
+box.value = summary;
+
+document.getElementById("copyBtn").addEventListener("click", async () => {
+  const status = document.getElementById("copyStatus");
+  try {
+    await navigator.clipboard.writeText(box.value);
+  } catch {
+    box.select();
+    document.execCommand("copy");
+  }
+  status.textContent = "Copied.";
+  setTimeout(() => (status.textContent = ""), 2000);
+});
+</script>
+</body>
+</html>
