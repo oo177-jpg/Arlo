@@ -1,0 +1,7 @@
+# macOS
+.DS_Store
+
+# Local GitHub CLI downloads (not part of the project)
+/gh
+/gh 2
+/gh_*/
