@@ -60,6 +60,7 @@
   .tag.good { background: var(--good-bg); color: var(--good-ink); }
   .tag.bad  { background: var(--bad-bg);  color: var(--bad-ink); }
   .tag.same { background: var(--same-bg); color: var(--same-ink); }
+  .tag.mixed { background: var(--warn-bg); color: var(--warn-ink); }
   .why { display: block; color: var(--muted); font-size: 13px; margin-top: 4px; }
 
   .totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
@@ -67,6 +68,7 @@
   .total .label { font-size: 13px; color: var(--muted); }
   .total .value { font-size: 24px; font-weight: 700; color: var(--good-ink); font-variant-numeric: tabular-nums; }
   .total .detail { font-size: 13px; color: var(--muted); }
+  .total.worse .value { color: var(--bad-ink); }
 
   #summary {
     width: 100%; min-height: 560px; resize: vertical;
@@ -155,11 +157,16 @@ const quotes = {
     contractType: { incurred: 12, paid: 18 },
     specificDeductible: 100000,
     aggregatingSpecific: 25000,
-    lasers: 0,
+    lasers: 0,                    // number of members with their own higher deductible
+    laserDeductible: null,        // that higher deductible, if any
     corridor: 1.25,
     aggRatePEPM: 5.95,
     tpaFeePEPM: 36,
-    rateCap: "12-month guarantee; renewal increase capped at 50%, no new lasers at renewal",
+    rateGuaranteeMonths: 12,
+    renewalCapPct: 50,            // most next year's rates can rise; null = no cap
+    noNewLasersAtRenewal: true,
+    validThrough: "December 22, 2026",
+    needsSignedDisclosure: true,
     // monthly specific rate and aggregate attachment factor per tier
     specificRates: { "Employee Only": 71.90, "Employee + Spouse": 158.30, "Employee + Child(ren)": 136.80, "Family": 222.40 },
     attachFactors: { "Employee Only": 640,   "Employee + Spouse": 1330,   "Employee + Child(ren)": 1130,   "Family": 1870 }
@@ -171,11 +178,15 @@ const quotes = {
     specificDeductible: 75000,
     aggregatingSpecific: 0,
     lasers: 1,
-    laserNote: "1 member lasered at $225,000",
+    laserDeductible: 225000,
     corridor: 1.25,
     aggRatePEPM: 6.85,
     tpaFeePEPM: 38,
-    rateCap: "12-month guarantee; no cap on renewal increase",
+    rateGuaranteeMonths: 12,
+    renewalCapPct: null,
+    noNewLasersAtRenewal: false,
+    validThrough: "December 15, 2026",
+    needsSignedDisclosure: false,
     specificRates: { "Employee Only": 98.40, "Employee + Spouse": 214.60, "Employee + Child(ren)": 186.20, "Family": 301.75 },
     attachFactors: { "Employee Only": 655,   "Employee + Spouse": 1365,   "Employee + Child(ren)": 1160,   "Family": 1915 }
   }
@@ -214,10 +225,45 @@ const usd2 = n => n.toLocaleString("en-US", { style: "currency", currency: "USD"
 const pct  = n => (n * 100).toFixed(1) + "%";
 const contract = c => `${c.incurred}/${c.paid}`;
 const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+const capitalize = s => s.charAt(0).toUpperCase() + s.slice(1);
+// ["a"] -> "a";  ["a", "b"] -> "a and b";  ["a", "b", "c"] -> "a, b and c"
+const joinList = a => a.length < 2 ? (a[0] || "") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+
+const laserText = q => q.lasers
+  ? `${q.lasers} member${q.lasers > 1 ? "s" : ""} lasered at ${usd0(q.laserDeductible)}`
+  : "None";
+
+const renewalText = q =>
+  `${q.rateGuaranteeMonths}-month guarantee; ` +
+  (q.renewalCapPct == null ? "no cap on renewal increase" : `renewal increase capped at ${q.renewalCapPct}%`) +
+  (q.noNewLasersAtRenewal ? ", no new lasers at renewal" : "");
+
+// Lists, in plain words, how the proposed renewal terms are better and worse than today's.
+function compareRenewal(p, i) {
+  const better = [], worse = [];
+  if (p.rateGuaranteeMonths > i.rateGuaranteeMonths)
+    better.push(`rates are guaranteed for ${p.rateGuaranteeMonths} months instead of ${i.rateGuaranteeMonths}`);
+  if (p.rateGuaranteeMonths < i.rateGuaranteeMonths)
+    worse.push(`rates are guaranteed for only ${p.rateGuaranteeMonths} months instead of ${i.rateGuaranteeMonths}`);
+
+  const capRank = c => (c == null ? Infinity : c);   // no cap is the worst case
+  if (capRank(p.renewalCapPct) < capRank(i.renewalCapPct))
+    better.push(i.renewalCapPct == null
+      ? `next year's increase is capped at ${p.renewalCapPct}% (today there is no cap)`
+      : `next year's increase is capped at ${p.renewalCapPct}% instead of ${i.renewalCapPct}%`);
+  if (capRank(p.renewalCapPct) > capRank(i.renewalCapPct))
+    worse.push(p.renewalCapPct == null
+      ? `there is no cap on next year's increase (today it is capped at ${i.renewalCapPct}%)`
+      : `next year's increase is capped at ${p.renewalCapPct}% instead of ${i.renewalCapPct}%`);
+
+  if (p.noNewLasersAtRenewal && !i.noNewLasersAtRenewal) better.push("no new lasers can be added at renewal");
+  if (!p.noNewLasersAtRenewal && i.noNewLasersAtRenewal) worse.push("new lasers could be added at renewal (today they can't)");
+  return { better, worse };
+}
 
 // ---------- Plain-language labels ----------
-// Each rule compares proposed vs. incumbent and returns { tone, text, why }.
-// "lowerIsBetter" covers costs and thresholds where a smaller number helps the employer.
+// Each row's label compares proposed vs. incumbent and is { tone, text, why }.
+// compareCost is for dollar amounts the employer pays, where a lower number is better for the employer.
 function compareCost(p, i, fmt, things) {
   if (Math.abs(p - i) < 0.005) return { tone: "same", text: "Same", why: `No change in ${things}.` };
   const diff = Math.abs(p - i);
@@ -294,9 +340,12 @@ const rows = [
   {
     name: "Lasers",
     hint: "Individuals with a higher deductible",
-    p: P.lasers ? `${P.lasers}` : "None", i: I.lasers ? I.laserNote : "None",
+    p: laserText(P), i: laserText(I),
     label: P.lasers < I.lasers
-      ? { tone: "good", text: "Better for the employer", why: "No one is singled out for a higher deductible (subject to final disclosure)." }
+      ? { tone: "good", text: "Better for the employer",
+          why: P.lasers === 0
+            ? `No one is singled out for a higher deductible${P.needsSignedDisclosure ? " (subject to final disclosure)" : ""}.`
+            : `${I.lasers - P.lasers} fewer member${I.lasers - P.lasers > 1 ? "s" : ""} with a higher deductible.` }
       : P.lasers > I.lasers
       ? { tone: "bad", text: "More risk for the employer", why: "More individuals carry a higher deductible." }
       : { tone: "same", text: "Same", why: "No change." }
@@ -304,8 +353,15 @@ const rows = [
   {
     name: "Renewal protection",
     hint: "Rate guarantee and cap",
-    p: P.rateCap, i: I.rateCap,
-    label: { tone: "good", text: "Better for the employer", why: "Next year's increase is capped and no new lasers can be added." }
+    p: renewalText(P), i: renewalText(I),
+    label: (() => {
+      const r = compareRenewal(P, I);
+      if (r.better.length && r.worse.length) return { tone: "mixed", text: "Mixed",
+        why: `Better: ${joinList(r.better)}. Worse: ${joinList(r.worse)}.` };
+      if (r.better.length) return { tone: "good", text: "Better for the employer", why: capitalize(joinList(r.better)) + "." };
+      if (r.worse.length)  return { tone: "bad", text: "Less protection for the employer", why: capitalize(joinList(r.worse)) + "." };
+      return { tone: "same", text: "Same", why: "Same renewal terms." };
+    })()
   },
   {
     name: "Annual fixed costs",
@@ -356,18 +412,70 @@ const premiumSavings = I.premiumAnnual - P.premiumAnnual;
 const fixedSavings   = I.fixedAnnual - P.fixedAnnual;
 const maxSavings     = I.maxAnnual - P.maxAnnual;
 
+// Each box: [label if the proposal saves money, label if it costs more, savings, detail line].
+// A negative saving is shown as an increase, in red.
 document.getElementById("totals").innerHTML = [
-  ["Annual premium savings", premiumSavings, `${usd0(P.premiumAnnual)} vs. ${usd0(I.premiumAnnual)}`],
-  ["Annual fixed-cost savings", fixedSavings, `${pct(fixedSavings / I.fixedAnnual)} lower, including TPA fees`],
-  ["Lower worst-case cost", maxSavings, `${usd0(P.maxAnnual)} vs. ${usd0(I.maxAnnual)}`]
-].map(([label, value, detail]) => `
-  <div class="total">
-    <div class="label">${esc(label)}</div>
-    <div class="value">${esc(usd0(value))}</div>
+  ["Annual premium savings", "Annual premium increase", premiumSavings,
+    `${usd0(P.premiumAnnual)} vs. ${usd0(I.premiumAnnual)}`],
+  ["Annual fixed-cost savings", "Annual fixed-cost increase", fixedSavings,
+    `${pct(Math.abs(fixedSavings) / I.fixedAnnual)} ${fixedSavings >= 0 ? "lower" : "higher"}, including TPA fees`],
+  ["Lower worst-case cost", "Higher worst-case cost", maxSavings,
+    `${usd0(P.maxAnnual)} vs. ${usd0(I.maxAnnual)}`]
+].map(([saveLabel, costLabel, value, detail]) => `
+  <div class="total${value < 0 ? " worse" : ""}">
+    <div class="label">${esc(value < 0 ? costLabel : saveLabel)}</div>
+    <div class="value">${esc(usd0(Math.abs(value)))}</div>
     <div class="detail">${esc(detail)}</div>
   </div>`).join("");
 
 // ---------- Broker summary ----------
+// Each point goes under "What gets better" or "The trade-offs" depending on how the numbers compare.
+const better = [], tradeoffs = [];
+const fixedChange = `Including TPA fees, total fixed costs go ${fixedSavings >= 0 ? "down" : "up"} by ${usd0(Math.abs(fixedSavings))} (${pct(Math.abs(fixedSavings) / I.fixedAnnual)}).`;
+
+if (P.premiumPEPM < I.premiumPEPM)
+  better.push(`Lower cost: the monthly premium drops from ${usd2(I.premiumPEPM)} to ${usd2(P.premiumPEPM)} per enrolled employee, saving about ${usd0(premiumSavings)} a year in premium. ${fixedChange}`);
+else if (P.premiumPEPM > I.premiumPEPM)
+  tradeoffs.push(`Higher cost: the monthly premium rises from ${usd2(I.premiumPEPM)} to ${usd2(P.premiumPEPM)} per enrolled employee, about ${usd0(-premiumSavings)} more a year in premium. ${fixedChange}`);
+
+if (P.attachAnnual < I.attachAnnual)
+  better.push(`Earlier aggregate protection: the aggregate attachment point falls from ${usd0(I.attachAnnual)} to ${usd0(P.attachAnnual)}.`);
+else if (P.attachAnnual > I.attachAnnual)
+  tradeoffs.push(`Later aggregate protection: the aggregate attachment point rises from ${usd0(I.attachAnnual)} to ${usd0(P.attachAnnual)}.`);
+
+const runoutP = P.contractType.paid - P.contractType.incurred;
+const runoutI = I.contractType.paid - I.contractType.incurred;
+if (runoutP > runoutI)
+  better.push(`Better contract: ${contract(P.contractType)} instead of ${contract(I.contractType)}, so claims paid up to ${runoutP} months after the plan year still count.`);
+else if (runoutP < runoutI)
+  tradeoffs.push(`Shorter contract: ${contract(P.contractType)} instead of ${contract(I.contractType)}, so claims paid only up to ${runoutP} months after the plan year still count.`);
+
+if (P.lasers < I.lasers)
+  better.push(P.lasers === 0
+    ? `No lasers quoted (today: ${laserText(I)}).`
+    : `Fewer lasers: ${laserText(P)} (today: ${laserText(I)}).`);
+else if (P.lasers > I.lasers)
+  tradeoffs.push(`More lasers: ${laserText(P)} (today: ${I.lasers ? laserText(I) : "none"}).`);
+
+const renewal = compareRenewal(P, I);
+if (renewal.better.length) better.push(`Stronger renewal terms: ${joinList(renewal.better)}.`);
+if (renewal.worse.length)  tradeoffs.push(`Weaker renewal terms: ${joinList(renewal.worse)}.`);
+
+const aggSpecificNote = P.aggregatingSpecific > I.aggregatingSpecific
+  ? `, with a ${usd0(P.aggregatingSpecific)} aggregating specific deductible` : "";
+if (P.specificDeductible > I.specificDeductible)
+  tradeoffs.push(`The specific deductible rises from ${usd0(I.specificDeductible)} to ${usd0(P.specificDeductible)}${aggSpecificNote}. The plan would pay more on each large claim before stop-loss steps in.`);
+else {
+  if (P.specificDeductible < I.specificDeductible)
+    better.push(`Lower specific deductible: ${usd0(P.specificDeductible)} instead of ${usd0(I.specificDeductible)}, so stop-loss starts paying sooner on each large claim.`);
+  if (P.aggregatingSpecific > I.aggregatingSpecific)
+    tradeoffs.push(`A ${usd0(P.aggregatingSpecific)} aggregating specific deductible (today ${usd0(I.aggregatingSpecific)}) keeps more of large claims with the plan.`);
+}
+
+// A heading and its bullet points, or nothing if there are none.
+const bulletSection = (heading, items) =>
+  items.length ? `${heading}\n${items.map(b => "- " + b).join("\n")}\n\n` : "";
+
 const summary =
 `Subject: Stop-loss options for your ${group.effectiveDate} renewal
 
@@ -375,18 +483,13 @@ Hi [Name],
 
 We compared your current stop-loss renewal from ${I.carrier} with a new proposal from ${P.carrier} for your ${group.totalEmployees}-employee group (${enrolled} enrolled). Here is the short version.
 
-What gets better:
-- Lower cost: the monthly premium drops from ${usd2(I.premiumPEPM)} to ${usd2(P.premiumPEPM)} per enrolled employee. That saves about ${usd0(premiumSavings)} a year in premium, or ${usd0(fixedSavings)} (${pct(fixedSavings / I.fixedAnnual)}) once TPA fees are included.
-- Earlier aggregate protection: the aggregate attachment point falls from ${usd0(I.attachAnnual)} to ${usd0(P.attachAnnual)}.
-- Better contract: ${contract(P.contractType)} instead of ${contract(I.contractType)}, so claims paid up to ${P.contractType.paid - P.contractType.incurred} months after the plan year still count.
-- No lasers quoted (today one member has a $225,000 deductible), plus a 50% cap on next year's increase with no new lasers at renewal.
+${bulletSection("What gets better:", better)}${bulletSection(tradeoffs.length > 1 ? "The trade-offs:" : "The trade-off:", tradeoffs)}Overall, your worst-case annual cost goes ${maxSavings >= 0 ? "down" : "up"} by about ${usd0(Math.abs(maxSavings))} (${usd0(I.maxAnnual)} to ${usd0(P.maxAnnual)}). ${maxSavings >= 0
+  ? "We think the proposal is worth serious consideration."
+  : "Because the proposal costs more in a worst-case year, it only makes sense if the other terms matter more to you."}${P.specificDeductible > I.specificDeductible
+  ? ` Before deciding, we would like to review last year's large claims with you to check how often claims landed between ${usd0(I.specificDeductible)} and ${usd0(P.specificDeductible)}.`
+  : ""}
 
-The trade-off:
-- The specific deductible rises from ${usd0(I.specificDeductible)} to ${usd0(P.specificDeductible)}, with a ${usd0(P.aggregatingSpecific)} aggregating specific deductible. The plan would pay more on each large claim before stop-loss steps in.
-
-Overall, your worst-case annual cost goes down by about ${usd0(maxSavings)} (${usd0(I.maxAnnual)} to ${usd0(P.maxAnnual)}). We think the proposal is worth serious consideration. Before deciding, we would like to review last year's large claims with you to check how often claims landed between ${usd0(I.specificDeductible)} and ${usd0(P.specificDeductible)}.
-
-The proposal is valid through December 22 and depends on a signed disclosure statement. Can we find 20 minutes this week to go over it?
+The proposal is valid through ${P.validThrough}${P.needsSignedDisclosure ? " and depends on a signed disclosure statement" : ""}. Can we find 20 minutes this week to go over it?
 
 Best regards,
 [Your name]
